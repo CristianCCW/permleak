@@ -1,0 +1,31 @@
+name: I tried it on a search engine
+description: A result for an engine, a version or a design, whether it leaks or not
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Issues are public: please leave out company names, addresses, keys and real documents.
+        If a product's own access control leaks and its documentation does not say so, tell the vendor first, not this page.
+  - type: input
+    id: engine
+    attributes:
+      label: Engine and version
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: How are permissions added?
+      placeholder: One shared index, with a filter on the field "group" in every search
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What did permleak print?
+      render: text
+  - type: textarea
+    id: adapter
+    attributes:
+      label: Your adapter, if you can share it
+      render: python

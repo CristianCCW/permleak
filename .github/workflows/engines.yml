@@ -1,0 +1,58 @@
+# Tries every design in tests/test_engines.py on real search engines.
+name: Engines
+on:
+  push:
+    branches: [main]
+    paths: ["*.py", "tests/**", ".github/workflows/engines.yml"]
+  pull_request:
+    paths: ["*.py", "tests/**", ".github/workflows/engines.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: engines-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Elasticsearch 8, image: "docker.elastic.co/elasticsearch/elasticsearch:8.15.0", port: 9200, ready: "curl -sf http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow",
+              env: "-e discovery.type=single-node -e xpack.security.enabled=false -e ES_JAVA_OPTS='-Xms1g -Xmx1g'" }
+          - { name: Elasticsearch 9, image: "docker.elastic.co/elasticsearch/elasticsearch:9.6.0", port: 9200, ready: "curl -sf http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow",
+              env: "-e discovery.type=single-node -e xpack.security.enabled=false -e ES_JAVA_OPTS='-Xms1g -Xmx1g'" }
+          - { name: OpenSearch 2, image: "opensearchproject/opensearch:2.17.0", port: 9200, ready: "curl -sf http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow",
+              env: "-e discovery.type=single-node -e DISABLE_SECURITY_PLUGIN=true -e DISABLE_INSTALL_DEMO_CONFIG=true -e OPENSEARCH_JAVA_OPTS='-Xms1g -Xmx1g'" }
+          - { name: OpenSearch 3, image: "opensearchproject/opensearch:3.10.1", port: 9200, ready: "curl -sf http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow",
+              env: "-e discovery.type=single-node -e DISABLE_SECURITY_PLUGIN=true -e DISABLE_INSTALL_DEMO_CONFIG=true -e OPENSEARCH_JAVA_OPTS='-Xms1g -Xmx1g'" }
+          - { name: Qdrant, image: "qdrant/qdrant:v1.21.0", port: 6333, ready: "curl -sf http://127.0.0.1:6333/readyz" }
+          - { name: Weaviate, image: "cr.weaviate.io/semitechnologies/weaviate:1.41.3", port: 8080, ready: "curl -sf http://127.0.0.1:8080/v1/.well-known/ready",
+              env: "-e AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=true -e PERSISTENCE_DATA_PATH=/var/lib/weaviate -e DEFAULT_VECTORIZER_MODULE=none -e CLUSTER_HOSTNAME=node1" }
+          - { name: Milvus, image: "milvusdb/milvus:v2.6.28", port: 19530, ready: "docker exec engine curl -sf http://localhost:9091/healthz", args: "milvus run standalone",
+              env: "--security-opt seccomp:unconfined -e ETCD_USE_EMBED=true -e ETCD_DATA_DIR=/var/lib/milvus/etcd -e COMMON_STORAGETYPE=local -e DEPLOY_MODE=STANDALONE" }
+          - { name: Redis, image: "redis:8.12.2", port: 6379, ready: "docker exec engine redis-cli ping", scheme: redis }
+          - { name: ParadeDB, image: "paradedb/paradedb:0.28.5-pg18", port: 5432, ready: "pg_isready -h 127.0.0.1", scheme: postgresql, login: "postgres:test@", env: "-e POSTGRES_PASSWORD=test" }
+          - { name: PostgreSQL, image: "postgres:18.7", port: 5432, ready: "pg_isready -h 127.0.0.1", scheme: postgresql, login: "postgres:test@", env: "-e POSTGRES_PASSWORD=test" }
+          - { name: Meilisearch, image: "getmeili/meilisearch:v1.60.2", port: 7700, ready: "curl -sf http://127.0.0.1:7700/health", env: "-e MEILI_NO_ANALYTICS=true" }
+          - { name: Typesense, image: "typesense/typesense:30.2", port: 8108, ready: "curl -sf http://127.0.0.1:8108/health", args: "--data-dir /tmp --api-key test" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Start the engine
+        run: |
+          docker run -d --name engine -p 127.0.0.1:${{ matrix.port }}:${{ matrix.port }} ${{ matrix.env }} "${{ matrix.image }}" ${{ matrix.args }}
+          for i in $(seq 60); do ${{ matrix.ready }} && exit 0; sleep 2; done
+          docker logs engine 2>&1 | tail -40; exit 1
+      - run: |
+          python3 -m unittest discover -v tests 2>&1 | tee test.log ||
+            { grep -E "^(engine|FAIL|[A-Za-z.]*Error)" test.log | head -9 | cut -c1-900 | sed 's/^/::error::/'; exit 1; }
+          grep -E "^engine" test.log | head -9 | sed 's/^/::notice::/'
+        shell: bash
+        env:
+          PERMLEAK_ENGINE: ${{ matrix.name }}
+          PERMLEAK_SERVER: ${{ matrix.scheme || 'http' }}://${{ matrix.login }}127.0.0.1:${{ matrix.port }}

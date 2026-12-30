@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "permleak"
+version = "0.1.0"
+description = "Does your search tell people what is in documents they may not open?"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+urls = { Source = "https://github.com/CristianCCW/permleak", Demo = "https://cristianccw.github.io/VaultSearch/" }
+
+[project.scripts]
+permleak = "permleak:cli"
+
+[tool.setuptools]
+py-modules = ["permleak"]
