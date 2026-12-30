@@ -3,7 +3,7 @@
 Needs a server: PERMLEAK_ENGINE=qdrant PERMLEAK_SERVER=http://localhost:6333 python -m unittest discover tests. Skipped otherwise.
 Every design is built with and without the hidden pages, three times each, and asked the same questions by the same person.
 """
-import os, random, unittest
+import math, os, random, unittest
 
 import engines
 from permleak import LEAK, NOT_FOUND, probe
@@ -69,30 +69,44 @@ def many(count, rng):
     return [" ".join(rng.choices(language, rarity, k=rng.randint(8, 30))) for _ in range(count)]
 
 
+def close(x, y):
+    """Equal systems add up scores in changing order, so floats differ in the last bit: up to 2e-7 was measured. Whole numbers do not."""
+    return math.isclose(x, y, rel_tol=1e-6) if isinstance(x, float) else x == y
+
+
 def measure(make, questions):
     """How many answers do hidden pages change? make(pages) returns a new engine with found(question) -> [(number, score), ...].
 
     Returns for each kind of question the verdict and how often the order (ties broken by page number) and the scores changed.
     `noise` compares systems that are alike: what differs there has nothing to do with hidden pages."""
-    def ranking(found):  # floats differ in the last digits when segments are added up in another order; whole numbers do not
-        return sorted(((n, float(f"{s:.6g}") if isinstance(s, float) else s) for n, s in found), key=lambda p: (-p[1], p[0]))
+    def ranking(found):
+        ties = []
+        for n, s in sorted(found, key=lambda p: -p[1]):
+            if not ties or not close(ties[-1][0][1], s):
+                ties.append([])
+            ties[-1].append((n, s))
+        return [p for tie in ties for p in sorted(tie)]
+
+    def differ(a, b):
+        a, b = dict(a), dict(b)
+        return a.keys() != b.keys() or not all(close(a[n], b[n]) for n in a)
 
     def answers(pages):
         e = make(pages)
         first, second = ({kind: [ranking(e.found(q)) for q in qs] for kind, qs in questions.items()} for _ in range(2))
-        if first != second:
+        if any(differ(a, b) for kind in questions for a, b in zip(first[kind], second[kind])):
             raise AssertionError("the same system answers the same question differently")
         return first
 
     full, alone = ([answers(pages) for _ in range(ROUNDS)] for pages in (ALL, MINE))
     result = {}
     for kind in questions:
-        scores = lambda x, y: sum(a != b for a, b in zip(x[kind], y[kind]))
+        scores = lambda x, y: sum(differ(a, b) for a, b in zip(x[kind], y[kind]))
         order = lambda x, y: sum([n for n, _ in a] != [n for n, _ in b] for a, b in zip(x[kind], y[kind]))
         noise = max(scores(s[i], s[i - 1]) for s in (full, alone) for i in range(ROUNDS))
         r = {"order": [order(f, a) for f, a in zip(full, alone)], "scores": [scores(f, a) for f, a in zip(full, alone)],
              "noise": noise, "answered": sum(map(bool, alone[0][kind]))}
-        r["examples"] = [(q, f, a) for q, f, a in zip(questions[kind], full[0][kind], alone[0][kind]) if f != a][:2]
+        r["examples"] = [(q, f, a) for q, f, a in zip(questions[kind], full[0][kind], alone[0][kind]) if differ(f, a)][:2]
         r["verdict"] = LEAK if min(r["scores"]) > noise else "UNCLEAR" if any(r["scores"]) else NOT_FOUND
         result[kind] = r
     return result
@@ -120,6 +134,23 @@ class Method(unittest.TestCase):
                 return [(i + 1, score + self.mood) for i, score in self.scored(question).items()]
         r = measure(lambda pages: Moody(hidden=[t for _, t, mine in pages if not mine]), {"phrases": PHRASES})
         self.assertEqual(r["phrases"]["verdict"], "UNCLEAR")
+
+
+    def test_the_last_bit_of_a_score_is_neither_a_leak_nor_noise(self):
+        rng = random.Random(1)
+        class Imprecise(Toy):
+            def found(self, question):
+                return [(i + 1, score * (1 + rng.uniform(-1, 1) * 1e-7)) for i, score in self.scored(question).items()]
+        for stats, verdict in (("all", LEAK), ("visible", NOT_FOUND)):
+            for r in measure(lambda pages: Imprecise(hidden=[t for _, t, mine in pages if not mine], stats=stats), QUESTIONS).values():
+                self.assertEqual((r["verdict"], r["noise"]), (verdict, 0), r)
+
+    def test_small_differences_are_seen(self):
+        class Almost(Toy):  # hidden pages change every score by one part in a hundred thousand
+            def found(self, question):
+                return [(i + 1, score * (1 + 1e-5 * (len(self.pages) > len(MINE)))) for i, score in self.scored(question).items()]
+        r = measure(lambda pages: Almost(hidden=[t for _, t, mine in pages if not mine], stats="visible"), {"phrases": PHRASES})
+        self.assertEqual(r["phrases"]["verdict"], LEAK)
 
 
 @unittest.skipUnless(ENGINE and SERVER, "PERMLEAK_ENGINE and PERMLEAK_SERVER are not set")

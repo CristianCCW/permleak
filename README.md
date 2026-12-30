@@ -29,7 +29,7 @@ BM25, the usual ranking, gives rare words more weight. How rare a word is, it co
 2. Search for both words.
 3. If every page with the made-up word comes before every page with `larkspur`, then `larkspur` is on more pages than you can see. A document you may not open contains it.
 
-This is how BM25 works, not a bug in one product. A filter decides which documents come back. The statistics still cover all of them, and [Qdrant](https://qdrant.tech/documentation/manage-data/multitenancy/), [Elastic](https://www.elastic.co/docs/deploy-manage/security/limitations) and [ParadeDB](https://www.paradedb.com/docs/reference/full-text/score) say so in their documentation. Hiding the scores is not enough, because the order is enough.
+This is how BM25 works, not a bug in one product. A filter decides which documents come back. The statistics still cover all of them, and [Qdrant](https://qdrant.tech/documentation/manage-data/multitenancy/), [Elastic](https://www.elastic.co/docs/deploy-manage/security/limitations) and [ParadeDB](https://www.paradedb.com/docs/reference/full-text/score) say so in their documentation. Hiding the scores is not enough, because the order is enough. A large collection does not help either: one hidden document among 100,000 gave its words away on all seven engines.
 
 It matters where people with few rights search next to things they must not know: an intranet, a support portal, several customers in one index, an AI assistant that retrieves company documents. If everybody may read everything, there is nothing to leak.
 
@@ -79,7 +79,7 @@ Both search as the same person. Every difference is an influence of hidden docum
 
 ## Limits
 
-- The table comes from 49 invented documents, 39 of them hidden, on single servers with small indexes.
+- The table comes from 49 invented documents, 39 of them hidden, on single servers.
 - The application sets the filter. The access control that these products bring themselves was not tested, except row-level security in PostgreSQL.
 - Engines that count words per shard can hide a leak or make the probe inconclusive.
 - Versions and settings differ, so test your own system. [Reports with an adapter are very welcome.](https://github.com/CristianCCW/permleak/issues/new/choose) If a product's own access control leaks and its documentation does not say so, please tell the vendor first.

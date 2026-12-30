@@ -122,6 +122,10 @@ Here the probe also named 4 of the 13 other words: `badges`, `laptops`, `shown` 
 
 The order does not depend on how rare a word is. But for the beginning of a word, Typesense considers [only four candidates](https://typesense.org/docs/30.2/api/search.html) by default, and words of hidden documents can take these places. A search for `re` missed two documents that the person may open.
 
+## Does a large collection help?
+
+No. For the seven engines that leak with a plain filter, one hidden document was put among 100,000 permitted ones. The probe named exactly the three tested words that it contains, and none of three others, on every one of them.
+
 ## Deleted documents
 
 On Elasticsearch, OpenSearch, Redis, Milvus and with sparse vectors in Qdrant, the words of deleted pages still counted right after the deletion. So deleting a document does not end the leak at once. How long it lasts was not measured.
@@ -130,7 +134,7 @@ On Elasticsearch, OpenSearch, Redis, Milvus and with sparse vectors in Qdrant, t
 
 - 49 invented documents of an invented company. The person may open 10 of them.
 - Each design was built three times with and three times without the hidden documents, and every question was asked twice. All rounds gave the same numbers.
-- Systems that are alike never differed, so what differs comes from the hidden documents.
+- Systems that are alike gave the same answers, so what differs comes from the hidden documents. Their scores can differ in the last bit, because sums are added up in changing order (up to 2 parts in 10 million were measured in Qdrant). Differences below 1 part in a million do not count.
 - Equal scores are put in a fixed order before comparing, so that ties do not count as a difference.
 - For each design the test first checks that the hidden documents are really stored, and that the person does not find them.
 - In the seven engines that leak with a plain filter, hidden documents changed the scores of every question that had a result.
@@ -138,7 +142,7 @@ On Elasticsearch, OpenSearch, Redis, Milvus and with sparse vectors in Qdrant, t
 
 ## Limits
 
-- Single servers with small indexes. Shards were tried with Elasticsearch and OpenSearch only.
+- Single servers. The table rests on 49 documents. Shards were tried with Elasticsearch and OpenSearch only.
 - The application sets the filter. The access control that these products bring themselves was not tested, except row-level security in PostgreSQL. Elastic [writes](https://www.elastic.co/docs/deploy-manage/security/limitations) that its document-level security does not change the statistics used for scoring, and ParadeDB [writes](https://www.paradedb.com/docs/reference/full-text/score) the same about row-level security.
 - Only the ranking was tested, not response time, result counts, aggregations, suggestions, highlighting or vector search.
 - "No leak found" is about these questions. It is not a proof.
